@@ -729,6 +729,24 @@ static ZEND_NAMED_FUNCTION(zend_closure_internal_handler) /* {{{ */
 }
 /* }}} */
 
+static HashTable *zend_closure_dup_static_variables(HashTable *static_variables)
+{
+	HashTable *ht = zend_array_dup(static_variables);
+
+	/* zend_array_dup() unwraps references with refcount 1. Initialized static
+	 * variables must remain references, as this is how ZEND_BIND_INIT_STATIC_OR_JMP
+	 * distinguishes them from uninitialized ones. Give the copy its own reference so
+	 * that its state stays independent of the original closure. */
+	ZEND_ASSERT(ht->nNumUsed == static_variables->nNumUsed);
+	for (uint32_t i = 0; i < static_variables->nNumUsed; i++) {
+		if (Z_ISREF(static_variables->arData[i].val) && !Z_ISREF(ht->arData[i].val)) {
+			ZVAL_MAKE_REF_EX(&ht->arData[i].val, 1);
+		}
+	}
+
+	return ht;
+}
+
 static void zend_create_closure_ex(zval *res, zend_function *func, zend_class_entry *scope, zend_class_entry *called_scope, zval *this_ptr, bool is_fake) /* {{{ */
 {
 	zend_closure *closure;
@@ -758,7 +776,7 @@ static void zend_create_closure_ex(zval *res, zend_function *func, zend_class_en
 		if (!is_fake) {
 			if (closure->func.op_array.static_variables) {
 				closure->func.op_array.static_variables =
-					zend_array_dup(closure->func.op_array.static_variables);
+					zend_closure_dup_static_variables(closure->func.op_array.static_variables);
 			}
 			ZEND_MAP_PTR_INIT(closure->func.op_array.static_variables_ptr,
 				closure->func.op_array.static_variables);
